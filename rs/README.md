@@ -160,11 +160,10 @@ above that name `tabnas::Value`, `tabnas_jsonic::make` or
 the `CsvOptions` struct can leave it out.
 
 This repository's own `rs/Cargo.toml` names the engine, jsonic and, for
-the test suite's shared fixture runner, `tabnas-support` by path, and
-jsonic takes `tabnas-json` the same way. A build here therefore needs
-`parser`, `jsonic`, `json` and `support` from `https://github.com/tabnas/`
-cloned beside it. The release workflow swaps those paths for crates.io
-versions when it publishes the crate.
+the test suite's shared fixture runner, `tabnas-support` from crates.io,
+at the versions `Cargo.lock` records, and jsonic brings `tabnas-json`
+from there too. A build here therefore needs no other checkout, and the
+crate publishes as committed.
 
 ## Differences from the canonical TypeScript
 
@@ -200,15 +199,15 @@ say what JavaScript says:
 ## Build and test
 
 The engine, the jsonic base, the JSON core it needs, and the fixture
-runner are path dependencies on sibling checkouts, so there is nothing
-to fetch for the build:
+runner come from crates.io, at the versions `Cargo.lock` records, so the
+build needs no other checkout:
 
 ```bash
 cargo test --all-targets && cargo test --doc
 ```
 
 Or, from the repository root, `make test-rs`. For what CI would say,
-including formatting, Clippy and the lockfile check, run
+including formatting, Clippy and `--locked` against `Cargo.lock`, run
 `ci/rust/run.sh`.
 
 The suite runs every shared `../test/spec/*.tsv` fixture through the
