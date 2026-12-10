@@ -23,14 +23,12 @@ what is specific to this crate.
 | `tests/common/mod.rs` | shared helpers: the per-row parser, the `jsonicOpt` applier, JSON flattening, failure conversion |
 | `README.md` | the crate front page, prose-gated; its `rust` fences are doctests of this crate (see below) |
 
-Crate `tabnas-csv`, library `tabnas_csv`. The engine (`tabnas`), the
-jsonic base (`tabnas-jsonic`, which brings `tabnas-json`) and the fixture
-runner (`tabnas-support`, dev only) are **path dependencies on sibling
-checkouts** (`../../parser/rs`, `../../jsonic/rs`, `../../json/rs`,
-`../../support/rs`). All are on crates.io, but the committed manifest
-names them by path alone, so there is no registry version to fall back
-on. When `crates-release.yml` publishes the crate, it rewrites those
-paths into crates.io requirements and drops the dev-only one.
+Crate `tabnas-csv`, library `tabnas_csv`. The engine (`tabnas`, the
+`tabnas-parser` crate), the jsonic base (`tabnas-jsonic`, which brings
+`tabnas-json`) and the fixture runner (`tabnas-support`, dev only) come
+from **crates.io**, at the versions the committed `Cargo.lock` records,
+as a consumer gets them: no checkout beside this repository is read. The
+crate publishes as committed.
 
 ```bash
 cargo build --all-targets
@@ -40,8 +38,8 @@ cargo fmt
 ```
 
 `make test-rs` from the repository root is the fast loop; `ci/rust/run.sh`
-is the full gate and adds `fmt --check`, the lockfile check and the MSRV
-pin.
+is the full gate and adds `fmt --check`, the MSRV pin and `--locked` on
+every cargo command, so the committed `Cargo.lock` is what it tests.
 
 ## How the plugin is built
 

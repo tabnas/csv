@@ -55,6 +55,30 @@ script or loop you write, and anything sent to the background.
 
 A quick command that finishes within 30 seconds needs nothing extra.
 
+## Core principle: every port depends on published releases
+
+**Every port depends only on published releases of its dependencies.**
+This is the maintainer's instruction: "for all ports, ts,go,rs, each
+repo MUST use public published versions of deps". It covers TypeScript,
+Go and Rust alike, and every manifest this repository commits:
+
+- **A committed manifest names a published version**: an npm range that
+  the npm registry resolves, a Go module version on the module proxy, a
+  crates.io version. Never a `file:`, `link:` or `portal:` specifier or
+  a bare path, a `replace` that leaves this repository, a committed
+  `go.work`, or a Cargo `path` that leaves this repository. A path inside
+  this repository, to a harness or a benchmark of its own, names no
+  other repository and stays.
+- **CI resolves what a consumer resolves.** Every workflow builds and
+  tests this repository against the registries, at the versions its
+  manifests and lockfiles name. None clones, links or builds another
+  repository in place of a dependency.
+- **A change in another repository arrives by its release.** It is
+  published there first, and this repository's manifest then moves to
+  that release, its latest, as the first core principle has it. A
+  sibling checkout linked for local work is never committed, and a test
+  passed against one says nothing of what a consumer installs.
+
 ## What this project is
 
 `@tabnas/csv` is a **CSV grammar plugin** for the
@@ -81,7 +105,7 @@ There are three implementations that must behave identically — TypeScript
 |---|---|
 | [`ts/`](ts/) | **Canonical** TypeScript implementation — the `@tabnas/csv` package. Plugin in `src/csv.ts`, which also exports `make(options)` (`new Tabnas().use(jsonic).use(Csv, options)` in one call). Imports the engine as `@tabnas/parser` and the base grammar as `@tabnas/jsonic`. |
 | [`go/`](go/) | Go port — `github.com/tabnas/csv/go`. Plugin in `csv.go`, which also exports `Make(options...)` (`jsonic.Make()` + `UseDefaults(Csv, Defaults, options)`, returning the plugin's error, with `lex.window` declared). Requires `github.com/tabnas/parser/go`, imported as `tabnas` for the engine's types, and `github.com/tabnas/jsonic/go` for jsonic's own `jsonic.Make`, which builds the base engine and reads the grammar text. |
-| [`rs/`](rs/) | Rust port: the `tabnas-csv` crate (library `tabnas_csv`). Plugin in `src/lib.rs`, a grammar plugin for the Rust `tabnas` engine over the `tabnas-jsonic` base, mirroring the same split. Supplies `csv` / `plugin()` / `plugin_with()` (the engine plugin), `CsvOptions`, `csv_string_matcher`, and `make` / `make_with` / `parse`. Depends on sibling `tabnas/parser`, `tabnas/jsonic` (which brings `tabnas/json`) and (tests only) `tabnas/support` checkouts via Cargo `path` dependencies. `rs/AGENTS.md` has the crate-specific hazards. |
+| [`rs/`](rs/) | Rust port: the `tabnas-csv` crate (library `tabnas_csv`). Plugin in `src/lib.rs`, a grammar plugin for the Rust `tabnas` engine over the `tabnas-jsonic` base, mirroring the same split. Supplies `csv` / `plugin()` / `plugin_with()` (the engine plugin), `CsvOptions`, `csv_string_matcher`, and `make` / `make_with` / `parse`. Depends on `tabnas-parser`, `tabnas-jsonic` (which brings `tabnas-json`) and (tests only) `tabnas-support` from crates.io, at the versions `rs/Cargo.lock` records. `rs/AGENTS.md` has the crate-specific hazards. |
 | [`csv-grammar.jsonic`](csv-grammar.jsonic) | The grammar, **source of truth for every runtime**. Embedded verbatim into all three source files. Lives at the repo root — `ts/embed-grammar.js` reads `../csv-grammar.jsonic`. |
 | [`tabnas.plugin.json`](tabnas.plugin.json) | Machine-readable plugin descriptor — name, base, grammar, extensions, error codes. Consumed by agent tooling. It deliberately carries **no version**: `versionSource` names `ts/package.json` instead, so this file cannot become a fourth place for the version to drift. Keep `errorCodes` in step with `options: error:` in the grammar. It also carries the format's **translation part**: the `translate` object says CSV reads as a tree (one object per record, keyed by the header) and writes from records through the `csv` render [alchemy](https://github.com/tabnas/alchemy) carries, that the records are the elements of the root array (`root`, `array`: a host makes any other root the one element of an array first), and its `loss` lines, which a host prints verbatim, say what that render changes: the rows and columns a tree's records take, the empty field, and a number that is not finite written as its word. Its `translate.transduce` names the format's **transducer part**, [`alchemy/transduce.alc`](alchemy/transduce.alc): the document's JSON events from the csv grammar's rule passes, hand-written since the grammar builds its records in its actions, through which a host that reads parser events (dmog's `translate` and `run --grammar`) reads a document under the grammar's default options: an array of one object per record after the first, keyed by the header's cells, a cell past the header keyed `field~` and its position, a cell a record lacks the empty string, every event the one the walk of the grammar's value gives, a header name repeated aside, which the part streams twice and a host's tree contract refuses. `npm run embed` in `ts/` (which `npm run build` runs) copies the manifest and the transducer into every runtime (`ts/src/translate.ts`, `go/translate/` and `rs/translate/`, which the Rust crate also serves as `manifest_text()`), and each runtime's translation test holds the copies to the files: change a file at the root, then run the embed, never a copy by hand. |
 | [`ts/embed-grammar.js`](ts/embed-grammar.js) | Embeds the grammar into `ts/src/csv.ts`, `go/csv.go` AND `rs/src/lib.rs`. |
@@ -96,9 +120,9 @@ There are three implementations that must behave identically — TypeScript
 
 ## The tabnas engine dependency
 
-TypeScript and Go resolve published `@tabnas` packages, from the npm
-registry and the Go module proxy, so a sibling checkout is optional local
-wiring there. Only Rust needs one:
+Every runtime resolves published `@tabnas` packages, from the npm
+registry, the Go module proxy and crates.io, so a sibling checkout is
+optional local wiring, and never committed:
 
 - TypeScript: `@tabnas/parser` and `@tabnas/jsonic` are declared as
   `peerDependencies` (`">=0"`) in `ts/package.json` and mirrored as
@@ -117,18 +141,15 @@ wiring there. Only Rust needs one:
   `csv.go` imports the engine as `tabnas` for the engine's types
   (`tabnas.Tabnas`, `tabnas.Rule`, `tabnas.Options`, …), and `jsonic`
   only for jsonic's own `jsonic.Make`.
-- Rust: `rs/Cargo.toml` takes `tabnas = { package = "tabnas-parser", path = "../../parser/rs" }`,
-  `tabnas-jsonic = { path = "../../jsonic/rs" }` (which itself takes
-  `tabnas-json = { path = "../../json/rs" }`) and, as a dev-dependency,
-  `tabnas-support = { path = "../../support/rs" }` (the shared fixture
-  loader and runner). None is published, so the sibling checkout is the
-  only resolution; `rs/Cargo.lock` is committed and `ci/rust/run.sh`
-  holds it to the manifest, exempting only the siblings' own version
-  entries.
+- Rust: `rs/Cargo.toml` takes `tabnas = { package = "tabnas-parser", version = "0.12.22" }`,
+  `tabnas-jsonic` (which itself brings `tabnas-json`) and, as a
+  dev-dependency, `tabnas-support` (the shared fixture loader and
+  runner), all from crates.io. `rs/Cargo.lock` is committed, and
+  `ci/rust/run.sh` runs every cargo command `--locked` against it, so
+  the gate tests the resolution a consumer of the crate gets.
 
-Only the Rust side needs sibling checkouts: clone `parser`, `jsonic`,
-`json` and `support` next to this repo. CI clones the siblings it builds
-against and links them over the registry copies (see below).
+No runtime needs a sibling checkout, and CI clones none: it installs what
+a consumer installs (see below).
 
 ## Authority and alignment rules
 
@@ -529,8 +550,7 @@ go build ./...
 go test -v ./...       # unit tests + shared fixtures
 ```
 
-Rust (from `rs/`; needs `../../parser`, `../../json`, `../../jsonic` and
-`../../support` checked out):
+Rust (from `rs/`; every crate comes from crates.io):
 
 ```bash
 cargo build --all-targets
@@ -814,8 +834,8 @@ re-dispatch.
 ### Never commit the local wiring
 
 Testing against unreleased siblings means symlinked `node_modules`,
-`replace` directives and a workspace. None of it may reach a commit, and
-`git add -A` is how it does:
+`replace` directives, a workspace and a Cargo `path`. None of it may
+reach a commit, and `git add -A` is how it does:
 
 - `go mod edit -replace …=/abs/path` — CI reports it as `replacement
   directory /… does not exist`.
@@ -830,6 +850,9 @@ Testing against unreleased siblings means symlinked `node_modules`,
   skips is validating the *declared version* of a module it replaces with a
   local one — which is exactly the part that hides a bad dependency bump,
   and why the `GOWORK=off` run above exists.
+- A `path` to a sibling crate in `rs/Cargo.toml`. In CI no checkout sits
+  beside this one, so it does not resolve, and `ci/rust/run.sh` runs
+  `--locked`, so a lock written against it fails there too.
 - Scratch files — anything written to measure something.
 
 Stage deliberately (`git add <path>`) and read `git status --short` before
@@ -907,20 +930,22 @@ examples correct.
 ## CI
 
 `.github/workflows/ci.yml` is a caller: it delegates to the org-shared
-`tabnas/.github/.github/workflows/polyglot-ci.yml@main` and passes
-`deps: "parser support debug json jsonic"`, the siblings that workflow
-git-clones and builds this repository against. The operating systems,
-the Node and Go versions and the steps live in that shared workflow,
-and are not restated here. It publishes nothing;
+`tabnas/.github/.github/workflows/polyglot-ci.yml@main` and passes no
+`deps` and no `build-order`, so it clones and links no other repository:
+every dependency comes from npm and the Go module proxy, at the versions
+the manifests name, as a consumer gets it (admin ADR-34). The operating
+systems, the Node and Go versions and the steps live in that shared
+workflow, and are not restated here. It publishes nothing;
 `.github/workflows/release.yml` handles releases.
 
 It runs `npm test` in `ts/` and the Go tests in `go/`. The `.csv` and
 `.json` fixtures under `test/fixtures/` are marked `binary` in
 `.gitattributes`, because some tests depend on their line endings.
 
-The Rust gate, `.github/workflows/rust.yml` (see `ci/README.md`),
-clones `parser`, `json`, `jsonic` and `support` beside the checkout and
-runs `ci/rust/run.sh`.
+The Rust gate, `.github/workflows/rust.yml` (see `ci/README.md`), runs
+`ci/rust/run.sh` on a plain checkout: every crate comes from crates.io,
+at the versions `rs/Cargo.lock` records, and no other repository is
+cloned.
 
 ## Agent tooling
 
